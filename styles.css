@@ -1,0 +1,57 @@
+/* ---------- PAGE CONTAINER WIDTH ---------- */
+.block-container {
+  max-width: 1500px !important;
+  padding-top: 2rem !important;
+}
+
+/* ---------- WEEKLY STACK HEADER ---------- */
+.zf-hdr {
+  background: linear-gradient(90deg, #5e35b1, #1e88e5);
+  color: #ffffff;
+  border-radius: 12px;
+  padding: 10px 16px;
+  font-size: clamp(14px, 3vw, 17px);
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  box-shadow: 0 3px 10px rgba(94, 53, 177, 0.25);
+}
+.zf-hdr small {
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+/* ---------- WEEKLY STACK CARDS GRID ---------- */
+.zf-stack-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.zf-stack-card {
+  background: rgba(128, 128, 128, 0.08);
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  border-left: 4px solid #5e35b1;
+  border-radius: 12px;
+  padding: 12px 14px;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.zf-stack-card:hover {
+  transform: translateY(-2px);
+  border-color: #1e88e5;
+  box-shadow: 0 4px 12px rgba(30, 136, 229, 0.18);
+}
+.zf-stack-phrase {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  margin-bottom: 4px;
+}
+.zf-stack-note {
+  font-size: 13.5px;
+  opacity: 0.78;
+  line-height: 1.35;
+}
