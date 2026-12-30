@@ -1,5 +1,6 @@
 import html
 import random
+from datetime import date, timedelta
 from pathlib import Path
 import streamlit as st
 import storage
@@ -61,10 +62,42 @@ def render_card(deck, lang, kind, direction="Front: Word → Translation"):
             return
 
         card = deck[0]
-        is_learned = card.get("status") == "learned"
-        badge = "🔵 Learned" if is_learned else "🟡 Learning"
-        status_cls = "is-learned" if is_learned else "is-learning"
-        right_stats = f"{badge} | Reviews: {card.get('reviews', 0)} | Streak: {card.get('streak', 0)} 🔥"
+        status = card.get("status", "learning")
+        weight = float(card.get("weight", 1.0))
+        streak = int(card.get("streak", 0))
+        star_days = int(card.get("star_days", 5)) or 5
+        cryo_html = ""
+
+        if status == "learned":
+            status_cls = "is-learned"
+            due_str = str(card.get("due_date", "")).strip()
+            if due_str:
+                try:
+                    days_rem = (date.fromisoformat(due_str) - date.today()).days
+                    due_lbl = "🔔 Due!" if days_rem <= 0 else f"📅 {days_rem}d"
+                except ValueError:
+                    due_lbl = "🔔 Due!"
+            else:
+                due_lbl = "🔔 Due!"
+            badge = f"🔵 Learned ({due_lbl})"
+        elif status == "frozen":
+            status_cls = "is-frozen"
+            thaw = int(card.get("thaw_progress", 0))
+            badge = f"❄️ Cryo ({thaw}%)"
+            cryo_html = (
+                f'<div class="zf-cryo-bar">'
+                f'  <div style="display:flex;justify-content:space-between;gap:8px;">'
+                f'    <span>🌡️ Thawing: {thaw}% → 100%</span>'
+                f'    <span>🏆 Safe: {star_days}d</span>'
+                f'  </div>'
+                f'  <div class="zf-cryo-track"><div class="zf-cryo-fill" style="width:{thaw}%;"></div></div>'
+                f'</div>'
+            )
+        else:
+            status_cls = "is-learning"
+            badge = f"🟡 Learning ({streak}/3)"
+
+        right_stats = f"{badge} | ⚡ x{weight:.1f} | Reviews: {card.get('reviews', 0)}"
 
         if kind == "vocab":
             if active_dir == "Front":
@@ -86,6 +119,7 @@ def render_card(deck, lang, kind, direction="Front: Word → Translation"):
             f'  <div class="zf-study-meta"><span>{html.escape(left_title)}</span><span>{html.escape(right_stats)}</span></div>'
             f'  <div class="zf-study-word">{html.escape(question)}</div>'
             f'  {pron_html}'
+            f'  {cryo_html}'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -107,15 +141,28 @@ def render_card(deck, lang, kind, direction="Front: Word → Translation"):
                 unsafe_allow_html=True,
             )
 
+        offsets = engine.get_offsets(card, kind)
+        if status == "frozen":
+            thaw_now = int(card.get("thaw_progress", 0))
+            easy_thaw = "🔥100%!" if thaw_now >= 75 else "🌡️+25%"
+            btn_specs = [
+                (f"🔴 Hard · 🃏+{offsets['hard']} · 🌡️-25%", "hard"),
+                (f"🟡 Normal · 🃏+{offsets['norm']} · 🌡️0%", "norm"),
+                (f"🟢 Easy · 🃏+{offsets['easy']} · {easy_thaw}", "easy"),
+            ]
+        else:
+            btn_specs = [
+                (f"🔴 Hard · 🃏+{offsets['hard']}", "hard"),
+                (f"🟡 Normal · 🃏+{offsets['norm']}", "norm"),
+                (f"🟢 Easy · 🃏+{offsets['easy']}", "easy"),
+            ]
+
         col1, col2, col3 = st.columns(3)
-        for col, label, level in [
-            (col1, "🔴 Hard", "hard"),
-            (col2, "🟡 Normal", "norm"),
-            (col3, "🟢 Easy", "easy"),
-        ]:
+        for col, (label, level) in zip((col1, col2, col3), btn_specs):
             if col.button(label, key=f"{level}_{kind}", use_container_width=True):
-                deck = engine.rate_card(deck, level)
+                deck = engine.rate_card(deck, level, kind)
                 storage.save_cards(deck, lang, kind)
+                storage.log_review(lang)
                 st.session_state[show_key] = False
                 if kind == "vocab":
                     st.session_state["mix_dir"] = random.choice(["Front", "Back"])
@@ -199,6 +246,7 @@ with tab_dash:
                             "note": s_note,
                             "pron": s_pron,
                             "example": s_ex,
+                            "status": "stack",
                         })
                         storage.save_cards(stack, lang, "stack")
                         st.rerun()
@@ -318,6 +366,7 @@ with tab_stack:
                     "note": ts_note,
                     "pron": ts_pron,
                     "example": ts_ex,
+                    "status": "stack",
                 })
                 storage.save_cards(stack, lang, "stack")
                 st.rerun()
@@ -454,26 +503,54 @@ with tab_stats:
         label_visibility="collapsed",
     ) or "📈 Overview"
 
-    def _show_deck_stats(title, items):
+    def _show_deck_stats(title, items, stack_count=None):
         total = len(items)
         learned = sum(1 for c in items if c.get("status") == "learned")
-        learning = total - learned
+        frozen = sum(1 for c in items if c.get("status") == "frozen")
+        learning = total - learned - frozen
         reviews = sum(c.get("reviews", 0) for c in items)
         st.markdown(f"#### {title}")
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("📚 Total", total)
-        m2.metric("🟡 Learning", learning)
-        m3.metric("🔵 Learned", learned)
-        m4.metric("🔁 Reviews", reviews)
+        if stack_count is not None:
+            m1, m2, m3, m4, m5 = st.columns(5)
+            m1.metric("📌 In Stack", stack_count)
+            m2.metric("🟡 Learning", learning)
+            m3.metric("❄️ Cryo", frozen)
+            m4.metric("🔵 Learned", learned)
+            m5.metric("🔁 Reviews", reviews)
+        else:
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("🟡 Learning", learning)
+            m2.metric("❄️ Cryo", frozen)
+            m3.metric("🔵 Learned", learned)
+            m4.metric("🔁 Reviews", reviews)
         if total > 0:
-            pct = int(round((learned / total) * 100))
-            st.progress(learned / total, text=f"{pct}% learned")
+            mastered = learned + frozen
+            pct = int(round((mastered / total) * 100))
+            st.progress(mastered / total, text=f"{pct}% mastered ({learned} learned · {frozen} cryo)")
 
     if stats_view == "📈 Overview":
-        _show_deck_stats("📘 Vocabulary", cards)
+        daily = storage.load_daily(lang)
+        today_s = date.today().isoformat()
+        today_cnt = daily.get(today_s, 0)
+        last7_cnt = sum(
+            daily.get((date.today() - timedelta(days=i)).isoformat(), 0)
+            for i in range(7)
+        )
+
+        d1, d2 = st.columns(2)
+        d1.metric("🔥 Today", today_cnt)
+        d2.metric("📅 Last 7 days", last7_cnt)
+
+        st.markdown("#### 📊 Reviews (last 14 days)")
+        days_14 = [(date.today() - timedelta(days=i)).isoformat() for i in range(13, -1, -1)]
+        chart_data = {d[5:]: daily.get(d, 0) for d in days_14}
+        st.bar_chart(chart_data)
+
+        st.divider()
+        _show_deck_stats("📘 Vocabulary", cards, stack_count=len(stack))
         st.divider()
         _show_deck_stats("📙 Grammar", grammar)
     elif stats_view == "📘 Vocabulary":
-        _show_deck_stats("📘 Vocabulary", cards)
+        _show_deck_stats("📘 Vocabulary", cards, stack_count=len(stack))
     else:
         _show_deck_stats("📙 Grammar", grammar)
