@@ -1,8 +1,10 @@
 import html
+import random
 from pathlib import Path
 import streamlit as st
 import storage
 import engine
+import components_ui
 
 st.set_page_config(page_title="Language App", page_icon="🎯", layout="wide")
 
@@ -16,6 +18,11 @@ LANGUAGES = {
     "es": "Spanish",
     "en": "English",
     "lv": "Latvian",
+}
+SPEECH_CODES = {
+    "es": "es-ES",
+    "en": "en-GB",
+    "lv": "lv-LV",
 }
 
 lang = st.pills(
@@ -32,187 +39,441 @@ cards = storage.load_cards(lang, "vocab")
 grammar = storage.load_cards(lang, "grammar")
 stack = storage.load_cards(lang, "stack")
 
-tab_dash, tab_vocab, tab_gram, tab_stats = st.tabs([
-    "🎯 Dashboard", "📘 Vocabulary", "📙 Grammar", "📊 Progress"
+def render_card(deck, lang, kind, direction="Front: Word → Translation"):
+    with st.container(border=True):
+        if kind == "vocab":
+            if direction.startswith("⇄"):
+                if "mix_dir" not in st.session_state:
+                    st.session_state["mix_dir"] = random.choice(["Front", "Back"])
+                active_dir = st.session_state["mix_dir"]
+            else:
+                active_dir = "Front" if direction.startswith("Front") else "Back"
+
+            dir_label = "Word → Translation" if active_dir == "Front" else "Translation → Word"
+            prefix = "⇄ " if direction.startswith("⇄") else ""
+            left_title = f"📘 Words · {prefix}{dir_label}"
+        else:
+            left_title = "📙 Grammar"
+
+        if not deck:
+            st.caption(left_title)
+            st.info(f"No {kind} cards yet for this language.")
+            return
+
+        card = deck[0]
+        is_learned = card.get("status") == "learned"
+        badge = "🔵 Learned" if is_learned else "🟡 Learning"
+        status_cls = "is-learned" if is_learned else "is-learning"
+        right_stats = f"{badge} | Reviews: {card.get('reviews', 0)} | Streak: {card.get('streak', 0)} 🔥"
+
+        if kind == "vocab":
+            if active_dir == "Front":
+                question = card["word"]
+                answer = card["translation"]
+                pron = card.get("pron", "")
+            else:
+                question = card["translation"]
+                answer = card["word"]
+                pron = ""
+        else:
+            question = card["rule"]
+            answer = card["cheat"]
+            pron = ""
+
+        pron_html = f'<div class="zf-study-pron">/ {html.escape(pron)} /</div>' if pron else ""
+        st.markdown(
+            f'<div class="zf-study-prompt {status_cls}">'
+            f'  <div class="zf-study-meta"><span>{html.escape(left_title)}</span><span>{html.escape(right_stats)}</span></div>'
+            f'  <div class="zf-study-word">{html.escape(question)}</div>'
+            f'  {pron_html}'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
+        show_key = f"show_answer_{kind}"
+        if show_key not in st.session_state:
+            st.session_state[show_key] = False
+
+        if st.session_state[show_key]:
+            phrase_html = (
+                f'<div class="zf-answer-phrase">💬 {html.escape(card["phrase"])}</div>'
+                if card.get("phrase") else ""
+            )
+            st.markdown(
+                f'<div class="zf-study-answer">'
+                f'  <div class="zf-answer-main">{html.escape(answer)}</div>'
+                f'  {phrase_html}'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+        col1, col2, col3 = st.columns(3)
+        for col, label, level in [
+            (col1, "🔴 Hard", "hard"),
+            (col2, "🟡 Normal", "norm"),
+            (col3, "🟢 Easy", "easy"),
+        ]:
+            if col.button(label, key=f"{level}_{kind}", use_container_width=True):
+                deck = engine.rate_card(deck, level)
+                storage.save_cards(deck, lang, kind)
+                st.session_state[show_key] = False
+                if kind == "vocab":
+                    st.session_state["mix_dir"] = random.choice(["Front", "Back"])
+                st.rerun()
+
+        if not st.session_state[show_key]:
+            if st.button("👁️ Show translation", key=f"reveal_{kind}", use_container_width=True):
+                st.session_state[show_key] = True
+                st.rerun()
+
+
+tab_dash, tab_stack, tab_vocab, tab_gram, tab_stats = st.tabs([
+    "🎯 Dashboard", "📌 Weekly Stack", "📘 Vocabulary", "📙 Grammar", "📊 Progress"
 ])
 
 with tab_dash:
+    st_left, st_right = st.columns([6, 1.5], vertical_alignment="center")
+    st_left.markdown(
+        f'<div class="zf-hdr" style="margin-bottom:0;"><span>📌 WEEKLY STACK</span><small>{len(stack)} phrases · click to peek or 🔊</small></div>',
+        unsafe_allow_html=True,
+    )
+    with st_right:
+        with st.popover("⚙️ Stack", use_container_width=True):
+            st_t1, st_t2, st_t3 = st.tabs(["🎓 Graduate", "➕ Add", "✏️ Edit"])
+
+            with st_t1:
+                st.caption("Select phrases to promote from Weekly Stack into your main Vocabulary deck as new cards (🟡 Learning).")
+                if stack:
+                    selected_indices = []
+                    for i, item in enumerate(stack):
+                        label = f"**{item['phrase']}** — {item.get('note', '')}"
+                        if st.checkbox(label, key=f"stack_chk_{lang}_{i}"):
+                            selected_indices.append(i)
+
+                    act1, act2 = st.columns(2)
+                    if act1.button(
+                        f"🎓 Graduate ({len(selected_indices)})",
+                        disabled=not selected_indices,
+                        use_container_width=True,
+                    ):
+                        existing_words = {c.get("word", "").strip().lower() for c in cards}
+                        for idx in selected_indices:
+                            item = stack[idx]
+                            phrase = item["phrase"].strip()
+                            if phrase.lower() not in existing_words:
+                                cards.append({
+                                    "word": phrase,
+                                    "translation": item.get("note", ""),
+                                    "pron": item.get("pron", ""),
+                                    "phrase": item.get("example", ""),
+                                    "reviews": 0,
+                                    "streak": 0,
+                                    "status": "learning",
+                                })
+                                existing_words.add(phrase.lower())
+                        stack = [item for i, item in enumerate(stack) if i not in selected_indices]
+                        storage.save_cards(cards, lang, "vocab")
+                        storage.save_cards(stack, lang, "stack")
+                        st.rerun()
+
+                    if act2.button(
+                        f"🗑️ Delete ({len(selected_indices)})",
+                        disabled=not selected_indices,
+                        use_container_width=True,
+                    ):
+                        stack = [item for i, item in enumerate(stack) if i not in selected_indices]
+                        storage.save_cards(stack, lang, "stack")
+                        st.rerun()
+                else:
+                    st.info("Weekly stack is empty.")
+
+            with st_t2:
+                s_phrase = st.text_input("Phrase", key=f"stack_phrase_{lang}")
+                s_note = st.text_input("Translation / Note", key=f"stack_note_{lang}")
+                s_pron = st.text_input("Pronunciation (optional)", key=f"stack_pron_{lang}")
+                s_ex = st.text_input("Example sentence (optional)", key=f"stack_ex_{lang}")
+                if st.button("➕ Add to stack", use_container_width=True):
+                    if s_phrase:
+                        stack.append({
+                            "phrase": s_phrase,
+                            "note": s_note,
+                            "pron": s_pron,
+                            "example": s_ex,
+                        })
+                        storage.save_cards(stack, lang, "stack")
+                        st.rerun()
+
+            with st_t3:
+                if stack:
+                    edited_stack = st.data_editor(
+                        stack,
+                        num_rows="dynamic",
+                        use_container_width=True,
+                        key=f"stack_ed_{lang}",
+                    )
+                    if st.button("💾 Save stack", use_container_width=True):
+                        storage.save_cards(edited_stack, lang, "stack")
+                        st.rerun()
+                else:
+                    st.info("Nothing to edit yet.")
+
     if stack:
-        st.markdown(
-            f'<div class="zf-hdr"><span>📌 WEEKLY STACK</span><small>{len(stack)} phrases</small></div>',
-            unsafe_allow_html=True,
-        )
-        cards_html = "".join(
-            f'<div class="zf-stack-card">'
-            f'<div class="zf-stack-phrase">{html.escape(item["phrase"])}</div>'
-            f'<div class="zf-stack-note">{html.escape(item.get("note", ""))}</div>'
-            f'</div>'
-            for item in stack
-        )
-        st.markdown(f'<div class="zf-stack-grid">{cards_html}</div>', unsafe_allow_html=True)
+        components_ui.render_weekly_stack(stack, SPEECH_CODES.get(lang, "es-ES"))
+    else:
+        st.caption("No focus phrases yet — click **⚙️ Stack** on the right to add your first one.")
 
-    with st.container(border=True):
-        mode = st.radio("Mode", ["📘 Words", "📙 Grammar"], horizontal=True)
-
-        if mode == "📘 Words":
-            deck = cards
-            kind = "vocab"
-        else:
-            deck = grammar
-            kind = "grammar"
-
-        if not deck:
-            st.info("No cards yet for this language. Add your first one in the Vocabulary / Grammar tab!")
-        else:
-            card = deck[0]
-
-            if mode == "📘 Words":
+    top_left, top_right = st.columns([6, 1.5], vertical_alignment="center")
+    with top_right:
+        with st.popover("⚙️ Settings", use_container_width=True):
+            mode = st.radio("Mode", ["📘 Words", "📙 Grammar", "⚡ Both"], key="study_mode")
+            if mode != "📙 Grammar":
                 direction = st.radio(
                     "Direction",
-                    ["Front: Word → Translation", "Back: Translation → Word"],
-                    horizontal=True,
+                    ["Front: Word → Translation", "Back: Translation → Word", "⇄ Random"],
+                    key="study_dir",
                 )
-
-                if direction.startswith("Front"):
-                    question = card["word"]
-                    answer = card["translation"]
-                else:
-                    question = card["translation"]
-                    answer = card["word"]
             else:
-                question = card["rule"]
-                answer = card["cheat"]
+                direction = "Front: Word → Translation"
 
-            if "show_answer" not in st.session_state:
-                st.session_state["show_answer"] = False
-
-            st.header(question)
-            badge = "🔵 Learned" if card.get("status") == "learned" else "🟡 Learning"
-            st.caption(f"{badge} | Reviews: {card.get('reviews', 0)} | Streak: {card.get('streak', 0)} 🔥")
-
-            if not st.session_state["show_answer"]:
-                if st.button("👁️ Show translation"):
-                    st.session_state["show_answer"] = True
-                    st.rerun()
-            else:
-                st.success(answer)
-                if card.get("phrase"):
-                    st.write(card["phrase"])
-
-            col1, col2, col3 = st.columns(3)
-            if col1.button("🔴 Hard", use_container_width=True):
-                deck = engine.rate_card(deck, "hard")
-                storage.save_cards(deck, lang, kind)
-                st.session_state["show_answer"] = False
-                st.rerun()
-
-            if col2.button("🟡 Normal", use_container_width=True):
-                deck = engine.rate_card(deck, "norm")
-                storage.save_cards(deck, lang, kind)
-                st.session_state["show_answer"] = False
-                st.rerun()
-
-            if col3.button("🟢 Easy", use_container_width=True):
-                deck = engine.rate_card(deck, "easy")
-                storage.save_cards(deck, lang, kind)
-                st.session_state["show_answer"] = False
-                st.rerun()
+    if mode == "📘 Words":
+        render_card(cards, lang, "vocab", direction)
+    elif mode == "📙 Grammar":
+        render_card(grammar, lang, "grammar")
+    else:
+        left_col, right_col = st.columns(2)
+        with left_col:
+            render_card(cards, lang, "vocab", direction)
+        with right_col:
+            render_card(grammar, lang, "grammar")
 
 
-with tab_vocab:
-    st.divider()
+with tab_stack:
+    stack_action = st.segmented_control(
+        "Stack action",
+        ["📋 View & Graduate", "➕ Add phrase", "✏️ Edit table"],
+        default="📋 View & Graduate",
+        key=f"stack_act_{lang}",
+        label_visibility="collapsed",
+    ) or "📋 View & Graduate"
 
-    with st.expander(f"📌 Weekly Stack ({len(stack)})"):
+    if stack_action == "📋 View & Graduate":
+        st.caption("Select phrases to promote from Weekly Stack into your main Vocabulary deck as 🟡 Learning.")
         if stack:
+            sel_tab_idx = []
             for i, item in enumerate(stack):
-                sc1, sc2, sc3 = st.columns([6, 1.5, 1])
-                sc1.markdown(f"**{item['phrase']}** — {item.get('note', '')}")
-                if sc2.button("🎓 To vocab", key=f"stack_move_{lang}_{i}", use_container_width=True):
-                    cards.append({
-                        "word": item["phrase"],
-                        "translation": item.get("note", ""),
-                        "phrase": "",
-                    })
-                    stack.pop(i)
-                    storage.save_cards(cards, lang, "vocab")
-                    storage.save_cards(stack, lang, "stack")
-                    st.rerun()
-                if sc3.button("🗑️", key=f"stack_del_{lang}_{i}", use_container_width=True):
-                    stack.pop(i)
-                    storage.save_cards(stack, lang, "stack")
-                    st.rerun()
-        else:
-            st.caption("Weekly stack is empty.")
+                row_lbl = f"**{item['phrase']}** — {item.get('note', '')}"
+                if st.checkbox(row_lbl, key=f"tab_stack_chk_{lang}_{i}"):
+                    sel_tab_idx.append(i)
 
-        s1, s2 = st.columns(2)
-        s_phrase = s1.text_input("Phrase", key=f"stack_phrase_{lang}")
-        s_note = s2.text_input("Translation / Note", key=f"stack_note_{lang}")
-        if st.button("➕ Add to stack"):
-            if s_phrase:
-                stack.append({"phrase": s_phrase, "note": s_note})
+            b1, b2 = st.columns(2)
+            if b1.button(
+                f"🎓 Graduate selected to Vocabulary ({len(sel_tab_idx)})",
+                disabled=not sel_tab_idx,
+                key=f"tab_stack_grad_{lang}",
+                use_container_width=True,
+            ):
+                existing_words = {c.get("word", "").strip().lower() for c in cards}
+                for idx in sel_tab_idx:
+                    item = stack[idx]
+                    phrase = item["phrase"].strip()
+                    if phrase.lower() not in existing_words:
+                        cards.append({
+                            "word": phrase,
+                            "translation": item.get("note", ""),
+                            "pron": item.get("pron", ""),
+                            "phrase": item.get("example", ""),
+                            "reviews": 0,
+                            "streak": 0,
+                            "status": "learning",
+                        })
+                        existing_words.add(phrase.lower())
+                stack = [item for i, item in enumerate(stack) if i not in sel_tab_idx]
+                storage.save_cards(cards, lang, "vocab")
                 storage.save_cards(stack, lang, "stack")
                 st.rerun()
 
-    with st.expander("➕ Add card"):
-        new_word = st.text_input("Word")
-        new_tr = st.text_input("Translation")
-        new_phrase = st.text_input("Phrase")
-        
+            if b2.button(
+                f"🗑️ Delete selected ({len(sel_tab_idx)})",
+                disabled=not sel_tab_idx,
+                key=f"tab_stack_del_{lang}",
+                use_container_width=True,
+            ):
+                stack = [item for i, item in enumerate(stack) if i not in sel_tab_idx]
+                storage.save_cards(stack, lang, "stack")
+                st.rerun()
+        else:
+            st.info("Weekly stack is empty. Switch to **➕ Add phrase** to add your first one!")
 
-        if st.button("💾 Save"):
+    elif stack_action == "➕ Add phrase":
+        c_s1, c_s2 = st.columns(2)
+        ts_phrase = c_s1.text_input("Phrase", key=f"tab_stack_phrase_{lang}")
+        ts_note = c_s2.text_input("Translation / Note", key=f"tab_stack_note_{lang}")
+        c_s3, c_s4 = st.columns(2)
+        ts_pron = c_s3.text_input("Pronunciation (optional)", key=f"tab_stack_pron_{lang}")
+        ts_ex = c_s4.text_input("Example sentence (optional)", key=f"tab_stack_ex_{lang}")
+        if st.button("➕ Add phrase", key=f"tab_stack_add_{lang}"):
+            if ts_phrase:
+                stack.append({
+                    "phrase": ts_phrase,
+                    "note": ts_note,
+                    "pron": ts_pron,
+                    "example": ts_ex,
+                })
+                storage.save_cards(stack, lang, "stack")
+                st.rerun()
+
+    else:
+        if stack:
+            ed_tab_stack = st.data_editor(
+                stack,
+                num_rows="dynamic",
+                use_container_width=True,
+                key=f"tab_stack_ed_{lang}",
+            )
+            if st.button("💾 Save Weekly Stack", key=f"tab_stack_save_{lang}"):
+                storage.save_cards(ed_tab_stack, lang, "stack")
+                st.rerun()
+        else:
+            st.info("Nothing to edit yet.")
+
+
+with tab_vocab:
+    vocab_action = st.segmented_control(
+        "Vocab action",
+        ["📋 Browse & Search", "➕ Add card", "✏️ Edit / Delete"],
+        default="📋 Browse & Search",
+        key=f"vocab_act_{lang}",
+        label_visibility="collapsed",
+    ) or "📋 Browse & Search"
+
+    if vocab_action == "📋 Browse & Search":
+        q = st.text_input("🔎 Search", placeholder="Type word or translation...", key=f"vocab_q_{lang}")
+        if q:
+            shown = [
+                c for c in cards
+                if q.lower() in c.get("word", "").lower() or q.lower() in c.get("translation", "").lower()
+            ]
+        else:
+            shown = cards
+        if shown:
+            st.dataframe(shown, use_container_width=True)
+        else:
+            st.info("No vocabulary cards found.")
+
+    elif vocab_action == "➕ Add card":
+        v1, v2 = st.columns(2)
+        new_word = v1.text_input("Word", key=f"v_word_{lang}")
+        new_tr = v2.text_input("Translation", key=f"v_tr_{lang}")
+        v3, v4 = st.columns(2)
+        new_pron = v3.text_input("Pronunciation (optional)", key=f"v_pron_{lang}")
+        new_phrase = v4.text_input("Phrase (optional)", key=f"v_phr_{lang}")
+
+        if st.button("💾 Save", key=f"v_save_{lang}"):
             if new_word and new_tr:
                 new_card = {
                     "word": new_word,
                     "translation": new_tr,
+                    "pron": new_pron,
                     "phrase": new_phrase,
+                    "reviews": 0,
+                    "streak": 0,
+                    "status": "learning",
                 }
                 cards.append(new_card)
                 storage.save_cards(cards, lang, "vocab")
                 st.rerun()
-    
-    q = st.text_input("🔎 Search", placeholder="Type word or translation...")
-    if q:
-        shown = [
-            c for c in cards
-            if q.lower() in c["word"].lower() or q.lower() in c["translation"].lower()
-        ]
+
     else:
-        shown = cards
-    
-    st.dataframe(shown, use_container_width=True)
-    with st.expander("✏️ Edit / Delete"):
-        edited = st.data_editor(cards, num_rows="dynamic", use_container_width=True)
-        if st.button("💾 Save changes"):
-            storage.save_cards(edited, lang, "vocab")
-            st.rerun()
+        if cards:
+            edited = st.data_editor(cards, num_rows="dynamic", use_container_width=True, key=f"v_ed_{lang}")
+            if st.button("💾 Save changes", key=f"v_ed_save_{lang}"):
+                storage.save_cards(edited, lang, "vocab")
+                st.rerun()
+        else:
+            st.info("No cards to edit yet.")
+
 
 with tab_gram:
-    with st.expander("➕ Add rule"):
-        g_rule = st.text_input("Rule")
-        g_cheat = st.text_input("Cheat sheet")
-        g_phrase = st.text_input("Example")
+    gram_action = st.segmented_control(
+        "Grammar action",
+        ["📋 Browse rules", "➕ Add rule", "✏️ Edit / Delete"],
+        default="📋 Browse rules",
+        key=f"gram_act_{lang}",
+        label_visibility="collapsed",
+    ) or "📋 Browse rules"
 
-        if st.button("💾 Save rule"):
+    if gram_action == "📋 Browse rules":
+        gq = st.text_input("🔎 Search rules", placeholder="Type rule or cheat sheet...", key=f"gram_q_{lang}")
+        if gq:
+            g_shown = [
+                g for g in grammar
+                if gq.lower() in g.get("rule", "").lower() or gq.lower() in g.get("cheat", "").lower()
+            ]
+        else:
+            g_shown = grammar
+        if g_shown:
+            st.dataframe(g_shown, use_container_width=True)
+        else:
+            st.info("No grammar rules yet. Switch to **➕ Add rule** to create one!")
+
+    elif gram_action == "➕ Add rule":
+        g_rule = st.text_input("Rule", key=f"g_rule_{lang}")
+        g_cheat = st.text_input("Cheat sheet", key=f"g_cheat_{lang}")
+        g_phrase = st.text_input("Example", key=f"g_phr_{lang}")
+
+        if st.button("💾 Save rule", key=f"g_save_{lang}"):
             if g_rule and g_cheat:
-                new_rule = {"rule": g_rule, "cheat": g_cheat, "phrase": g_phrase}
+                new_rule = {
+                    "rule": g_rule,
+                    "cheat": g_cheat,
+                    "phrase": g_phrase,
+                    "reviews": 0,
+                    "streak": 0,
+                    "status": "learning",
+                }
                 grammar.append(new_rule)
                 storage.save_cards(grammar, lang, "grammar")
                 st.rerun()
 
-    if grammar:
-        st.dataframe(grammar, use_container_width=True)
     else:
-        st.info("No grammar rules yet. Add your first rule above!")
+        if grammar:
+            ed_gram = st.data_editor(grammar, num_rows="dynamic", use_container_width=True, key=f"g_ed_{lang}")
+            if st.button("💾 Save grammar changes", key=f"g_ed_save_{lang}"):
+                storage.save_cards(ed_gram, lang, "grammar")
+                st.rerun()
+        else:
+            st.info("No grammar rules to edit yet.")
+
+
 with tab_stats:
-    total = len(cards)
-    learned = sum(1 for c in cards if c.get("status") == "learned")
-    reviews = sum(c.get("reviews", 0) for c in cards)
+    stats_view = st.segmented_control(
+        "Stats view",
+        ["📈 Overview", "📘 Vocabulary", "📙 Grammar"],
+        default="📈 Overview",
+        key=f"stats_act_{lang}",
+        label_visibility="collapsed",
+    ) or "📈 Overview"
 
-    m1, m2, m3 = st.columns(3)
-    m1.metric("📚 Total cards", total)
-    m2.metric("🔵 Learned", learned)
-    m3.metric("🔁 Total reviews", reviews)
+    def _show_deck_stats(title, items):
+        total = len(items)
+        learned = sum(1 for c in items if c.get("status") == "learned")
+        learning = total - learned
+        reviews = sum(c.get("reviews", 0) for c in items)
+        st.markdown(f"#### {title}")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("📚 Total", total)
+        m2.metric("🟡 Learning", learning)
+        m3.metric("🔵 Learned", learned)
+        m4.metric("🔁 Reviews", reviews)
+        if total > 0:
+            pct = int(round((learned / total) * 100))
+            st.progress(learned / total, text=f"{pct}% learned")
 
-    if total > 0:
-        pct = int(round((learned / total) * 100))
-        st.progress(learned / total, text=f"{pct}% learned")
+    if stats_view == "📈 Overview":
+        _show_deck_stats("📘 Vocabulary", cards)
+        st.divider()
+        _show_deck_stats("📙 Grammar", grammar)
+    elif stats_view == "📘 Vocabulary":
+        _show_deck_stats("📘 Vocabulary", cards)
+    else:
+        _show_deck_stats("📙 Grammar", grammar)
