@@ -143,3 +143,104 @@ setTimeout(fit, 300);
 </script>"""
     page = page.replace("__CARDS__", "".join(cards_html)).replace("__LANG__", json.dumps(lang_code))
     components.html(page, height=max(70, est_height), scrolling=False)
+
+
+def render_speak_buttons(items, lang_code="es-ES"):
+    items = [(lbl, str(txt).strip()) for lbl, txt in items if str(txt or "").strip()]
+    if not items:
+        return
+
+    btns = "".join(
+        f'<button class="b" data-i="{i}">{html.escape(lbl)}</button>'
+        for i, (lbl, _) in enumerate(items)
+    )
+    texts = json.dumps([t for _, t in items], ensure_ascii=False).replace("</", r"<\/")
+    page = f"""
+<style>
+body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; background: transparent; }}
+.row {{ display: flex; gap: 8px; }}
+.b {{
+  flex: 1; min-height: 36px; padding: 6px 12px;
+  border: 1px solid rgba(128,128,128,.26); border-radius: 10px;
+  background: rgba(128,128,128,.08); color: #888;
+  font-size: 13.5px; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: all .15s ease; user-select: none;
+}}
+.b:hover {{ background: rgba(128,128,128,.18); border-color: rgba(128,128,128,.45); transform: translateY(-1px); }}
+.b:active {{ transform: scale(.98); }}
+@media (prefers-color-scheme: dark) {{ .b {{ color: #e2e8f0; }} }}
+@media (prefers-color-scheme: light) {{ .b {{ color: #1f1f1f; }} }}
+</style>
+<div class="row">__BTNS__</div>
+<script>
+var T = __TEXTS__;
+document.querySelectorAll('.b').forEach(function (b) {{
+  b.onclick = function () {{
+    try {{
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(T[+b.dataset.i]);
+      u.lang = __LANG__;
+      u.rate = 0.9;
+      window.speechSynthesis.speak(u);
+    }} catch (e) {{}}
+    try {{ b.blur(); if (window.parent) window.parent.focus(); }} catch (e) {{}}
+  }};
+}});
+window.addEventListener('keydown', function (e) {{
+  try {{ if (window.parent && window.parent.__zfKeyHandler) window.parent.__zfKeyHandler(e); }} catch (err) {{}}
+}}, true);
+</script>"""
+    page = page.replace("__BTNS__", btns).replace("__TEXTS__", texts).replace("__LANG__", json.dumps(lang_code))
+    components.html(page, height=44, scrolling=False)
+
+
+def enable_hotkeys():
+    components.html(
+        """
+<script>
+(function () {
+  var p = window.parent;
+  if (!p || !p.document) return;
+
+  function clickVisibleBtn(text) {
+    var btns = p.document.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (b.offsetParent !== null && !b.disabled && (b.innerText || '').indexOf(text) > -1) {
+        b.click();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  p.__zfKeyHandler = function (e) {
+    var t = e.target;
+    var tag = ((t && t.tagName) || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) return;
+    if (p.document.querySelector('div[role="dialog"], div[data-testid="stPopoverBody"]')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (e.code === 'Space') {
+      if (clickVisibleBtn('Show translation') || clickVisibleBtn('Показать перевод') || clickVisibleBtn('Parādīt tulkojumu')) e.preventDefault();
+    } else if (e.key === '1') {
+      if (clickVisibleBtn('Hard') || clickVisibleBtn('Сложно') || clickVisibleBtn('Grūti')) e.preventDefault();
+    } else if (e.key === '2') {
+      if (clickVisibleBtn('Normal') || clickVisibleBtn('Норм') || clickVisibleBtn('Normāli')) e.preventDefault();
+    } else if (e.key === '3') {
+      if (clickVisibleBtn('Easy') || clickVisibleBtn('Легко') || clickVisibleBtn('Viegli')) e.preventDefault();
+    }
+  };
+
+  if (!p.__zfHotkeysInstalled) {
+    p.__zfHotkeysInstalled = true;
+    p.document.addEventListener('keydown', function (e) {
+      if (p.__zfKeyHandler) p.__zfKeyHandler(e);
+    }, true);
+  }
+})();
+</script>
+""",
+        height=0,
+    )
