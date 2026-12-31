@@ -60,11 +60,11 @@ def _apply_bottleneck(cards):
     return kept_top + overflow_learning + new_rest
 
 
-def rate_card(cards, level, kind="vocab"):
-    if not cards:
+def rate_card(cards, level, kind="vocab", target_idx=0):
+    if not cards or target_idx < 0 or target_idx >= len(cards):
         return cards
 
-    card = cards.pop(0)
+    card = cards.pop(target_idx)
     today = date.today()
     status = card.get("status", "learning")
     weight = float(card.get("weight", 1.0))
@@ -107,21 +107,34 @@ def rate_card(cards, level, kind="vocab"):
                 card["next_thaw_date"] = (today + timedelta(days=1)).isoformat()
 
     elif status == "frozen":
-        if level == "easy":
-            thaw_progress = min(100, thaw_progress + 25)
-        elif level == "hard":
-            thaw_progress = max(0, thaw_progress - 25)
+        thaw_coeff = float(card.get("thaw_coeff", 1.0))
+        thaw_int = int(card.get("thaw_interval", 1)) or 1
+        thaw_due = _is_due(card.get("next_thaw_date", ""))
 
-        if thaw_progress >= 100:
-            # Fully thawed -> back to Learned with preserved star_days!
-            card["status"] = "learned"
-            card["thaw_progress"] = 0
-            card["next_thaw_date"] = ""
-            card["due_date"] = (today + timedelta(days=star_days)).isoformat()
-        else:
-            card["status"] = "frozen"
-            card["thaw_progress"] = thaw_progress
-            card["next_thaw_date"] = (today + timedelta(days=1)).isoformat()
+        if thaw_due:
+            if level == "easy":
+                thaw_progress = min(100, thaw_progress + 25)
+                thaw_coeff = min(2.5, round(thaw_coeff + 0.1, 1))
+                thaw_int = max(1, int(round(thaw_int * max(1.2, thaw_coeff))))
+            elif level == "hard":
+                thaw_progress = max(0, thaw_progress - 25)
+                thaw_coeff = max(0.5, round(thaw_coeff - 0.2, 1))
+                thaw_int = 1
+
+            card["thaw_coeff"] = thaw_coeff
+            card["thaw_interval"] = thaw_int
+
+            if thaw_progress >= 100:
+                # Fully thawed -> back to Learned with preserved star_days!
+                card["status"] = "learned"
+                card["thaw_progress"] = 0
+                card["thaw_interval"] = 1
+                card["next_thaw_date"] = ""
+                card["due_date"] = (today + timedelta(days=star_days)).isoformat()
+            else:
+                card["status"] = "frozen"
+                card["thaw_progress"] = thaw_progress
+                card["next_thaw_date"] = (today + timedelta(days=thaw_int)).isoformat()
 
     else:  # learning (0/3 -> 3/3)
         if level == "easy":
