@@ -6,41 +6,78 @@ import streamlit as st
 import storage
 import engine
 import components_ui
+import i18n
 
 st.set_page_config(page_title="Language App", page_icon="🎯", layout="wide")
-
-st.title("Language-app")
 
 css_file = Path(__file__).with_name("styles.css")
 if css_file.exists():
     st.markdown(f"<style>{css_file.read_text(encoding='utf-8')}</style>", unsafe_allow_html=True)
 
-LANGUAGES = {
-    "es": "Spanish",
-    "en": "English",
-    "lv": "Latvian",
-}
-SPEECH_CODES = {
-    "es": "es-ES",
-    "en": "en-GB",
-    "lv": "lv-LV",
+DEFAULT_LANGUAGES = {
+    "es": {"name": "🇪🇸 Spanish", "speech": "es-ES"},
+    "en": {"name": "🇬🇧 English", "speech": "en-GB"},
+    "lv": {"name": "🇱🇻 Latvian", "speech": "lv-LV"},
 }
 
-lang = st.pills(
-    "Language",
-    options=list(LANGUAGES.keys()),
-    format_func=lambda code: LANGUAGES[code],
-    default="es",
-    label_visibility="collapsed",
-)
-if not lang:
-    lang = "es"
+saved_langs = storage.load_cards("_meta", "languages")
+if isinstance(saved_langs, dict) and saved_langs:
+    LANG_CFG = saved_langs
+else:
+    LANG_CFG = DEFAULT_LANGUAGES.copy()
+
+with st.sidebar:
+    ui_lang = st.selectbox(
+        "🌐 App language / Язык / Valoda",
+        options=["en", "ru", "lv"],
+        format_func=lambda c: {"en": "🇬🇧 English", "ru": "🇷🇺 Русский", "lv": "🇱🇻 Latviešu"}[c],
+        key="ui_lang",
+    )
+
+LANGUAGES = {k: v["name"] for k, v in LANG_CFG.items()}
+SPEECH_CODES = {k: v["speech"] for k, v in LANG_CFG.items()}
+
+hdr_l, hdr_r = st.columns([6, 1.5], vertical_alignment="center")
+with hdr_l:
+    lang = st.pills(
+        "Language",
+        options=list(LANGUAGES.keys()),
+        format_func=lambda code: LANGUAGES[code],
+        default=list(LANGUAGES.keys())[0],
+        label_visibility="collapsed",
+    )
+    if not lang or lang not in LANGUAGES:
+        lang = list(LANGUAGES.keys())[0]
+with hdr_r:
+    focus_mode = st.toggle(i18n.t(ui_lang, "focus_mode"), value=False)
+
+if not focus_mode:
+    st.title(i18n.t(ui_lang, "app_title"))
 
 cards = storage.load_cards(lang, "vocab")
 grammar = storage.load_cards(lang, "grammar")
 stack = storage.load_cards(lang, "stack")
 
-def render_card(deck, lang, kind, direction="Front: Word → Translation"):
+def _card_matches_filter(card, status_filter):
+    if status_filter == "🌐 All":
+        return True
+    st_val = card.get("status", "learning")
+    if status_filter == "🟡 Learning":
+        return st_val == "learning"
+    if status_filter == "❄️ Cryo":
+        return st_val == "frozen"
+    if status_filter == "🔵 Learned":
+        return st_val == "learned"
+    if status_filter == "🔔 Due":
+        if st_val == "learned":
+            return engine._is_due(card.get("due_date", ""))
+        if st_val == "frozen":
+            return engine._is_due(card.get("next_thaw_date", ""))
+        return False
+    return True
+
+
+def render_card(deck, lang, kind, direction="Front: Word → Translation", status_filter="🌐 All"):
     with st.container(border=True):
         if kind == "vocab":
             if direction.startswith("⇄"):
@@ -56,12 +93,25 @@ def render_card(deck, lang, kind, direction="Front: Word → Translation"):
         else:
             left_title = "📙 Grammar"
 
+        if status_filter != "🌐 All":
+            left_title += f" · {status_filter}"
+
         if not deck:
             st.caption(left_title)
             st.info(f"No {kind} cards yet for this language.")
             return
 
-        card = deck[0]
+        matching_indices = [i for i, c in enumerate(deck) if _card_matches_filter(c, status_filter)]
+        if not matching_indices:
+            st.caption(left_title)
+            st.info(f"No cards match filter **{status_filter}**.")
+            if st.button("🌐 Show all cards", key=f"reset_flt_{kind}"):
+                st.session_state["study_filter"] = "🌐 All"
+                st.rerun()
+            return
+
+        target_idx = matching_indices[0]
+        card = deck[target_idx]
         status = card.get("status", "learning")
         weight = float(card.get("weight", 1.0))
         streak = int(card.get("streak", 0))
@@ -83,12 +133,16 @@ def render_card(deck, lang, kind, direction="Front: Word → Translation"):
         elif status == "frozen":
             status_cls = "is-frozen"
             thaw = int(card.get("thaw_progress", 0))
+            thaw_int = int(card.get("thaw_interval", 1)) or 1
+            thaw_coeff = float(card.get("thaw_coeff", 1.0))
+            thaw_due = engine._is_due(card.get("next_thaw_date", ""))
+            thaw_state = "🔔 Ready to warm" if thaw_due else f"⏸️ Next: {card.get('next_thaw_date', '')}"
             badge = f"❄️ Cryo ({thaw}%)"
             cryo_html = (
                 f'<div class="zf-cryo-bar">'
-                f'  <div style="display:flex;justify-content:space-between;gap:8px;">'
-                f'    <span>🌡️ Thawing: {thaw}% → 100%</span>'
-                f'    <span>🏆 Safe: {star_days}d</span>'
+                f'  <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">'
+                f'    <span>🌡️ Thawing: {thaw}% → 100% <small style="opacity:0.75;">(step {thaw_int}d · x{thaw_coeff:.1f})</small></span>'
+                f'    <span>🏆 Safe: {star_days}d · {html.escape(thaw_state)}</span>'
                 f'  </div>'
                 f'  <div class="zf-cryo-track"><div class="zf-cryo-fill" style="width:{thaw}%;"></div></div>'
                 f'</div>'
@@ -142,25 +196,28 @@ def render_card(deck, lang, kind, direction="Front: Word → Translation"):
             )
 
         offsets = engine.get_offsets(card, kind)
+        lbl_hard = i18n.t(ui_lang, "hard")
+        lbl_norm = i18n.t(ui_lang, "norm")
+        lbl_easy = i18n.t(ui_lang, "easy")
         if status == "frozen":
             thaw_now = int(card.get("thaw_progress", 0))
             easy_thaw = "🔥100%!" if thaw_now >= 75 else "🌡️+25%"
             btn_specs = [
-                (f"🔴 Hard · 🃏+{offsets['hard']} · 🌡️-25%", "hard"),
-                (f"🟡 Normal · 🃏+{offsets['norm']} · 🌡️0%", "norm"),
-                (f"🟢 Easy · 🃏+{offsets['easy']} · {easy_thaw}", "easy"),
+                (f"{lbl_hard} · 📍+{offsets['hard']} · 🌡️-25%", "hard"),
+                (f"{lbl_norm} · 📍+{offsets['norm']} · 🌡️0%", "norm"),
+                (f"{lbl_easy} · 📍+{offsets['easy']} · {easy_thaw}", "easy"),
             ]
         else:
             btn_specs = [
-                (f"🔴 Hard · 🃏+{offsets['hard']}", "hard"),
-                (f"🟡 Normal · 🃏+{offsets['norm']}", "norm"),
-                (f"🟢 Easy · 🃏+{offsets['easy']}", "easy"),
+                (f"{lbl_hard} · 📍+{offsets['hard']}", "hard"),
+                (f"{lbl_norm} · 📍+{offsets['norm']}", "norm"),
+                (f"{lbl_easy} · 📍+{offsets['easy']}", "easy"),
             ]
 
         col1, col2, col3 = st.columns(3)
         for col, (label, level) in zip((col1, col2, col3), btn_specs):
             if col.button(label, key=f"{level}_{kind}", use_container_width=True):
-                deck = engine.rate_card(deck, level, kind)
+                deck = engine.rate_card(deck, level, kind, target_idx=target_idx)
                 storage.save_cards(deck, lang, kind)
                 storage.log_review(lang)
                 st.session_state[show_key] = False
@@ -169,16 +226,109 @@ def render_card(deck, lang, kind, direction="Front: Word → Translation"):
                 st.rerun()
 
         if not st.session_state[show_key]:
-            if st.button("👁️ Show translation", key=f"reveal_{kind}", use_container_width=True):
+            if st.button(i18n.t(ui_lang, "show_translation"), key=f"reveal_{kind}", use_container_width=True):
                 st.session_state[show_key] = True
                 st.rerun()
 
+        speech_code = SPEECH_CODES.get(lang, "es-ES")
+        if kind == "vocab":
+            if active_dir == "Front" or st.session_state[show_key]:
+                components_ui.render_speak_buttons(
+                    [("🔊 Word", card.get("word", "")), ("🔊 Phrase", card.get("phrase", ""))],
+                    speech_code,
+                )
+        else:
+            if card.get("phrase"):
+                components_ui.render_speak_buttons([("🔊 Example", card.get("phrase", ""))], speech_code)
 
-tab_dash, tab_stack, tab_vocab, tab_gram, tab_stats = st.tabs([
-    "🎯 Dashboard", "📌 Weekly Stack", "📘 Vocabulary", "📙 Grammar", "📊 Progress"
-])
 
-with tab_dash:
+def _render_quick_edit_form(deck, lang, kind, status_filter):
+    matching = [i for i, c in enumerate(deck) if _card_matches_filter(c, status_filter)]
+    if not matching:
+        st.info(f"No active {kind} card to edit.")
+        return
+    idx = matching[0]
+    card = deck[idx]
+    if kind == "vocab":
+        ew = st.text_input("Word", value=card.get("word", ""), key=f"qe_w_{lang}_{idx}")
+        et = st.text_input("Translation", value=card.get("translation", ""), key=f"qe_t_{lang}_{idx}")
+        epr = st.text_input("Pronunciation", value=card.get("pron", ""), key=f"qe_pr_{lang}_{idx}")
+        eph = st.text_input("Phrase", value=card.get("phrase", ""), key=f"qe_ph_{lang}_{idx}")
+    else:
+        er = st.text_input("Rule", value=card.get("rule", ""), key=f"qe_r_{lang}_{idx}")
+        ec = st.text_input("Cheat sheet", value=card.get("cheat", ""), key=f"qe_c_{lang}_{idx}")
+        eph = st.text_input("Example", value=card.get("phrase", ""), key=f"qe_gph_{lang}_{idx}")
+
+    eb1, eb2 = st.columns(2)
+    if eb1.button("💾 Save", key=f"qe_save_{kind}_{idx}", use_container_width=True):
+        if kind == "vocab":
+            card["word"] = ew
+            card["translation"] = et
+            card["pron"] = epr
+            card["phrase"] = eph
+        else:
+            card["rule"] = er
+            card["cheat"] = ec
+            card["phrase"] = eph
+        storage.save_cards(deck, lang, kind)
+        st.rerun()
+    if eb2.button("🗑️ Delete", key=f"qe_del_{kind}_{idx}", use_container_width=True):
+        deck.pop(idx)
+        storage.save_cards(deck, lang, kind)
+        st.session_state[f"show_answer_{kind}"] = False
+        st.rerun()
+
+
+def render_study_section():
+    top_left, top_edit, top_right = st.columns([5, 1.3, 1.3], vertical_alignment="center")
+    with top_right:
+        with st.popover("⚙️ Settings", use_container_width=True):
+            mode = st.radio("Mode", ["📘 Words", "📙 Grammar", "⚡ Both"], key="study_mode")
+            if mode != "📙 Grammar":
+                direction = st.radio(
+                    "Direction",
+                    ["Front: Word → Translation", "Back: Translation → Word", "⇄ Random"],
+                    key="study_dir",
+                )
+            else:
+                direction = "Front: Word → Translation"
+            st.divider()
+            status_filter = st.radio(
+                "Queue filter",
+                ["🌐 All", "🟡 Learning", "❄️ Cryo", "🔵 Learned", "🔔 Due"],
+                key="study_filter",
+            )
+
+    with top_edit:
+        with st.popover("✏️ Edit", use_container_width=True):
+            if mode == "📘 Words":
+                _render_quick_edit_form(cards, lang, "vocab", status_filter)
+            elif mode == "📙 Grammar":
+                _render_quick_edit_form(grammar, lang, "grammar", status_filter)
+            else:
+                et1, et2 = st.tabs(["📘 Word", "📙 Grammar"])
+                with et1:
+                    _render_quick_edit_form(cards, lang, "vocab", status_filter)
+                with et2:
+                    _render_quick_edit_form(grammar, lang, "grammar", status_filter)
+
+    if mode == "📘 Words":
+        render_card(cards, lang, "vocab", direction, status_filter)
+    elif mode == "📙 Grammar":
+        render_card(grammar, lang, "grammar", status_filter=status_filter)
+    else:
+        left_col, right_col = st.columns(2)
+        with left_col:
+            render_card(cards, lang, "vocab", direction, status_filter)
+        with right_col:
+            render_card(grammar, lang, "grammar", status_filter=status_filter)
+
+    st.caption(i18n.t(ui_lang, "shortcuts_hint"))
+    components_ui.enable_hotkeys()
+
+
+def render_weekly_stack_section():
+    global cards, stack
     st_left, st_right = st.columns([6, 1.5], vertical_alignment="center")
     st_left.markdown(
         f'<div class="zf-hdr" style="margin-bottom:0;"><span>📌 WEEKLY STACK</span><small>{len(stack)} phrases · click to peek or 🔊</small></div>',
@@ -270,29 +420,18 @@ with tab_dash:
     else:
         st.caption("No focus phrases yet — click **⚙️ Stack** on the right to add your first one.")
 
-    top_left, top_right = st.columns([6, 1.5], vertical_alignment="center")
-    with top_right:
-        with st.popover("⚙️ Settings", use_container_width=True):
-            mode = st.radio("Mode", ["📘 Words", "📙 Grammar", "⚡ Both"], key="study_mode")
-            if mode != "📙 Grammar":
-                direction = st.radio(
-                    "Direction",
-                    ["Front: Word → Translation", "Back: Translation → Word", "⇄ Random"],
-                    key="study_dir",
-                )
-            else:
-                direction = "Front: Word → Translation"
 
-    if mode == "📘 Words":
-        render_card(cards, lang, "vocab", direction)
-    elif mode == "📙 Grammar":
-        render_card(grammar, lang, "grammar")
-    else:
-        left_col, right_col = st.columns(2)
-        with left_col:
-            render_card(cards, lang, "vocab", direction)
-        with right_col:
-            render_card(grammar, lang, "grammar")
+if focus_mode:
+    render_weekly_stack_section()
+    render_study_section()
+    st.stop()
+
+
+tab_dash, tab_stack, tab_vocab, tab_gram, tab_stats = st.tabs(i18n.t(ui_lang, "tabs"))
+
+with tab_dash:
+    render_weekly_stack_section()
+    render_study_section()
 
 
 with tab_stack:
