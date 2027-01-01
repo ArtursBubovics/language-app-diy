@@ -1,6 +1,5 @@
 import html
 import json
-import math
 import streamlit.components.v1 as components
 
 STACK_COLORS = [
@@ -13,18 +12,17 @@ STACK_COLORS = [
 
 
 def render_weekly_stack(stack, lang_code="es-ES"):
+    """Izveido interaktīvās Nedēļas steka kartītes ar tulkojuma apskati un TTS izrunu."""
     if not stack:
         return
 
     cards_html = []
-    heights = []
-
     for i, item in enumerate(stack):
         bg, bd = STACK_COLORS[i % len(STACK_COLORS)]
-        phrase = str(item.get("phrase", "")).strip()
-        note = str(item.get("note", "")).strip()
-        pron = str(item.get("pron", "")).strip()
-        example = str(item.get("example", "")).strip()
+        phrase = str(item.get("phrase") or "").strip()
+        note = str(item.get("note") or "").strip()
+        pron = str(item.get("pron") or "").strip()
+        example = str(item.get("example") or "").strip()
 
         details_parts = []
         if note:
@@ -53,10 +51,6 @@ def render_weekly_stack(stack, lang_code="es-ES"):
             f'  {details_html}'
             f'</div>'
         )
-        h = 68 + 24 * math.ceil(max(1, len(phrase)) / 22)
-        heights.append(h)
-
-    est_height = sum(max(heights[j:j + 3]) + 14 for j in range(0, len(heights), 3)) if heights else 90
 
     page = """
 <style>
@@ -78,9 +72,9 @@ body { margin: 0; padding: 2px 2px 0px 2px; font-family: system-ui, -apple-syste
 .hint { font-size: 11.5px; opacity: .62; margin-top: 6px; font-weight: 600; }
 .details {
   margin-top: 9px; padding-top: 8px; border-top: 1px dashed rgba(0,0,0,.18);
-  font-size: 13.5px; line-height: 1.45; animation: zfFade .16s ease;
+  font-size: 13.5px; line-height: 1.45; animation: fadeIn .16s ease;
 }
-@keyframes zfFade { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
 .d-note { font-size: 14.5px; font-weight: 700; color: #1b5e20; margin-bottom: 4px; overflow-wrap: anywhere; }
 .d-row { font-size: 12.5px; color: #222; margin-top: 3px; overflow-wrap: anywhere; }
 </style>
@@ -127,25 +121,20 @@ document.querySelectorAll('.c').forEach(function (c) {
   };
 });
 
-var g = document.getElementById('g');
 function fit() {
-  try {
-    if (window.frameElement) {
-      window.frameElement.style.height = (document.body.scrollHeight + 2) + 'px';
-    }
-  } catch (e) {}
+  if (window.frameElement) {
+    window.frameElement.style.height = (document.body.scrollHeight + 2) + 'px';
+  }
 }
 window.addEventListener('load', fit);
 window.addEventListener('resize', fit);
-if (window.ResizeObserver) { new ResizeObserver(fit).observe(g); }
-setTimeout(fit, 80);
-setTimeout(fit, 300);
 </script>"""
     page = page.replace("__CARDS__", "".join(cards_html)).replace("__LANG__", json.dumps(lang_code))
-    components.html(page, height=max(70, est_height), scrolling=False)
+    components.html(page, height=110, scrolling=False)
 
 
 def render_speak_buttons(items, lang_code="es-ES"):
+    """Izveido izrunas pogas, izmantojot pārlūka Web Speech API."""
     items = [(lbl, str(txt).strip()) for lbl, txt in items if str(txt or "").strip()]
     if not items:
         return
@@ -154,48 +143,49 @@ def render_speak_buttons(items, lang_code="es-ES"):
         f'<button class="b" data-i="{i}">{html.escape(lbl)}</button>'
         for i, (lbl, _) in enumerate(items)
     )
-    texts = json.dumps([t for _, t in items], ensure_ascii=False).replace("</", r"<\/")
-    page = f"""
+    texts = json.dumps([t for _, t in items], ensure_ascii=False)
+    page = """
 <style>
-body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; background: transparent; }}
-.row {{ display: flex; gap: 8px; }}
-.b {{
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: transparent; }
+.row { display: flex; gap: 8px; }
+.b {
   flex: 1; min-height: 36px; padding: 6px 12px;
   border: 1px solid rgba(128,128,128,.26); border-radius: 10px;
   background: rgba(128,128,128,.08); color: #888;
   font-size: 13.5px; font-weight: 700; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   transition: all .15s ease; user-select: none;
-}}
-.b:hover {{ background: rgba(128,128,128,.18); border-color: rgba(128,128,128,.45); transform: translateY(-1px); }}
-.b:active {{ transform: scale(.98); }}
-@media (prefers-color-scheme: dark) {{ .b {{ color: #e2e8f0; }} }}
-@media (prefers-color-scheme: light) {{ .b {{ color: #1f1f1f; }} }}
+}
+.b:hover { background: rgba(128,128,128,.18); border-color: rgba(128,128,128,.45); transform: translateY(-1px); }
+.b:active { transform: scale(.98); }
+@media (prefers-color-scheme: dark) { .b { color: #e2e8f0; } }
+@media (prefers-color-scheme: light) { .b { color: #1f1f1f; } }
 </style>
 <div class="row">__BTNS__</div>
 <script>
 var T = __TEXTS__;
-document.querySelectorAll('.b').forEach(function (b) {{
-  b.onclick = function () {{
-    try {{
+document.querySelectorAll('.b').forEach(function (b) {
+  b.onclick = function () {
+    try {
       window.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(T[+b.dataset.i]);
       u.lang = __LANG__;
       u.rate = 0.9;
       window.speechSynthesis.speak(u);
-    }} catch (e) {{}}
-    try {{ b.blur(); if (window.parent) window.parent.focus(); }} catch (e) {{}}
-  }};
-}});
-window.addEventListener('keydown', function (e) {{
-  try {{ if (window.parent && window.parent.__zfKeyHandler) window.parent.__zfKeyHandler(e); }} catch (err) {{}}
-}}, true);
+    } catch (e) {}
+    try { b.blur(); if (window.parent) window.parent.focus(); } catch (e) {}
+  };
+});
+window.addEventListener('keydown', function (e) {
+  try { if (window.parent && window.parent._appKeyHandler) window.parent._appKeyHandler(e); } catch (err) {}
+}, true);
 </script>"""
     page = page.replace("__BTNS__", btns).replace("__TEXTS__", texts).replace("__LANG__", json.dumps(lang_code))
     components.html(page, height=44, scrolling=False)
 
 
 def enable_hotkeys():
+    """Pievieno Space un 1 / 2 / 3 īsinājumtaustiņus Streamlit lapai."""
     components.html(
         """
 <script>
@@ -215,7 +205,7 @@ def enable_hotkeys():
     return false;
   }
 
-  p.__zfKeyHandler = function (e) {
+  p._appKeyHandler = function (e) {
     var t = e.target;
     var tag = ((t && t.tagName) || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) return;
@@ -233,10 +223,10 @@ def enable_hotkeys():
     }
   };
 
-  if (!p.__zfHotkeysInstalled) {
-    p.__zfHotkeysInstalled = true;
+  if (!p._appHotkeysReady) {
+    p._appHotkeysReady = true;
     p.document.addEventListener('keydown', function (e) {
-      if (p.__zfKeyHandler) p.__zfKeyHandler(e);
+      if (p._appKeyHandler) p._appKeyHandler(e);
     }, true);
   }
 })();

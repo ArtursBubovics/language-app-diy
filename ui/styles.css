@@ -1,19 +1,19 @@
-/* ---------- PAGE CONTAINER WIDTH ---------- */
+/* Layout */
 .block-container {
-  padding-top: 2rem !important;
+  padding-top: 3.5rem !important;
   padding-bottom: 0.5rem !important;
 }
 div[data-testid="stIFrame"] {
   margin-bottom: -10px !important;
 }
 
-/* ---------- WEEKLY STACK HEADER ---------- */
-div[data-testid="stMarkdownContainer"]:has(.zf-hdr) {
+/* Weekly stack header */
+div[data-testid="stMarkdownContainer"]:has(.app-hdr) {
   margin: 0 !important;
   padding: 0 !important;
   width: 100% !important;
 }
-.zf-hdr {
+.app-hdr {
   box-sizing: border-box !important;
   width: 100% !important;
   height: 40px !important;
@@ -31,13 +31,13 @@ div[data-testid="stMarkdownContainer"]:has(.zf-hdr) {
   overflow: hidden !important;
   box-shadow: 0 2px 8px rgba(94, 53, 177, 0.25);
 }
-.zf-hdr span,
-.zf-hdr small {
+.app-hdr span,
+.app-hdr small {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.zf-hdr small {
+.app-hdr small {
   font-size: 12px;
   font-weight: 600;
   opacity: 0.9;
@@ -49,39 +49,7 @@ button[data-testid="stPopoverButton"] {
   margin: 0 !important;
 }
 
-/* ---------- WEEKLY STACK CARDS GRID ---------- */
-.zf-stack-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
-  margin-bottom: 16px;
-}
-.zf-stack-card {
-  background: rgba(128, 128, 128, 0.08);
-  border: 1px solid rgba(128, 128, 128, 0.22);
-  border-left: 4px solid #5e35b1;
-  border-radius: 12px;
-  padding: 12px 14px;
-  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-}
-.zf-stack-card:hover {
-  transform: translateY(-2px);
-  border-color: #1e88e5;
-  box-shadow: 0 4px 12px rgba(30, 136, 229, 0.18);
-}
-.zf-stack-phrase {
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.3;
-  margin-bottom: 4px;
-}
-.zf-stack-note {
-  font-size: 13.5px;
-  opacity: 0.78;
-  line-height: 1.35;
-}
-
-/* ---------- MINIMALIST FULL-WIDTH SHOW TRANSLATION BUTTON ---------- */
+/* Show translation button */
 div[class*="st-key-reveal_"] button {
   width: 100% !important;
   min-height: 36px !important;
@@ -102,28 +70,28 @@ div[class*="st-key-reveal_"] button:hover {
   border-color: rgba(128, 128, 128, 0.42) !important;
 }
 
-/* ---------- STUDY CARD COLORFUL MINIMALISM ---------- */
-.zf-study-prompt {
+/* Study card */
+.app-study-prompt {
   border-radius: 12px;
   padding: 16px 18px;
   margin-bottom: 10px;
 }
-.zf-study-prompt.is-learning {
+.app-study-prompt.is-learning {
   background: rgba(251, 140, 0, 0.10);
   border: 1px solid rgba(251, 140, 0, 0.28);
   border-left: 6px solid #fb8c00;
 }
-.zf-study-prompt.is-learned {
+.app-study-prompt.is-learned {
   background: rgba(30, 136, 229, 0.10);
   border: 1px solid rgba(30, 136, 229, 0.28);
   border-left: 6px solid #1e88e5;
 }
-.zf-study-prompt.is-frozen {
+.app-study-prompt.is-frozen {
   background: rgba(0, 172, 193, 0.10);
   border: 1px solid rgba(0, 172, 193, 0.30);
   border-left: 6px solid #00acc1;
 }
-.zf-cryo-bar {
+.app-cryo-bar {
   margin-top: 10px;
   padding: 6px 10px;
   border-radius: 8px;
@@ -132,19 +100,19 @@ div[class*="st-key-reveal_"] button:hover {
   font-size: 12px;
   font-weight: 700;
 }
-.zf-cryo-track {
+.app-cryo-track {
   height: 6px;
   border-radius: 999px;
   background: rgba(0, 172, 193, 0.20);
   overflow: hidden;
   margin-top: 5px;
 }
-.zf-cryo-fill {
+.app-cryo-fill {
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, #00acc1, #ff9800);
 }
-.zf-study-meta {
+.app-study-meta {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -155,18 +123,18 @@ div[class*="st-key-reveal_"] button:hover {
   opacity: 0.82;
   margin-bottom: 8px;
 }
-.zf-study-word {
+.app-study-word {
   font-size: clamp(24px, 4vw, 34px);
   font-weight: 800;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
-.zf-study-pron {
+.app-study-pron {
   font-size: 14px;
   opacity: 0.72;
   margin-top: 4px;
 }
-.zf-study-answer {
+.app-study-answer {
   border-radius: 12px;
   padding: 14px 18px;
   margin-bottom: 10px;
@@ -174,21 +142,38 @@ div[class*="st-key-reveal_"] button:hover {
   border: 1px solid rgba(67, 160, 71, 0.28);
   border-left: 6px solid #43a047;
 }
-.zf-answer-main {
+.app-answer-main {
   font-size: clamp(18px, 3.2vw, 24px);
   font-weight: 800;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
-.zf-answer-phrase {
+.app-answer-phrase {
   font-size: 14.5px;
-  opacity: 0.82;
+  opacity: 0.86;
   margin-top: 6px;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
+.app-answer-phrase-tr {
+  font-size: 13.5px;
+  opacity: 0.72;
+  font-style: italic;
+  margin-top: 2px;
+  margin-left: 18px;
+  overflow-wrap: anywhere;
+}
+.app-answer-extra {
+  font-size: 13px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(67, 160, 71, 0.30);
+  opacity: 0.88;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 
-/* ---------- SOFT MINIMALIST GRADE BUTTONS ---------- */
+/* Grade buttons */
 div[class*="st-key-hard_"] button,
 div[class*="st-key-norm_"] button,
 div[class*="st-key-easy_"] button {
@@ -213,7 +198,6 @@ div[class*="st-key-hard_"] button:hover {
   border-color: rgba(239, 83, 80, 0.65) !important;
   transform: translateY(-1px) !important;
 }
-
 div[class*="st-key-norm_"] button {
   background: rgba(251, 192, 45, 0.15) !important;
   border: 1px solid rgba(251, 192, 45, 0.40) !important;
@@ -223,7 +207,6 @@ div[class*="st-key-norm_"] button:hover {
   border-color: rgba(251, 192, 45, 0.65) !important;
   transform: translateY(-1px) !important;
 }
-
 div[class*="st-key-easy_"] button {
   background: rgba(67, 160, 71, 0.15) !important;
   border: 1px solid rgba(67, 160, 71, 0.40) !important;
@@ -233,7 +216,6 @@ div[class*="st-key-easy_"] button:hover {
   border-color: rgba(67, 160, 71, 0.65) !important;
   transform: translateY(-1px) !important;
 }
-
 div[class*="st-key-hard_"] button:active,
 div[class*="st-key-norm_"] button:active,
 div[class*="st-key-easy_"] button:active {
